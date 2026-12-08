@@ -1,0 +1,303 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>APEX</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1d4ed8"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f6f7fb;--c:#fff;--t:#14171f;--m:#667;--a:#1d4ed8;--b:#dde1ea;--ok:#15803d;--bad:#b91c1c}
+@media(prefers-color-scheme:dark){:root{--bg:#10131a;--c:#1a1f2b;--t:#e8ebf2;--m:#98a2b8;--a:#6b95ff;--b:#2a3142;--ok:#4ade80;--bad:#f87171}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:15px system-ui,sans-serif;padding-bottom:70px}
+header{display:flex;justify-content:space-between;padding:12px 16px;background:var(--a);color:#fff;position:sticky;top:0;z-index:5}
+main{max-width:760px;margin:0 auto;padding:12px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--c);border-top:1px solid var(--b)}
+nav button{flex:1;padding:12px 2px;border:0;background:none;color:var(--m);font-size:12px}nav .on{color:var(--a);font-weight:700}
+.card{background:var(--c);border:1px solid var(--b);border-radius:10px;padding:12px;margin-bottom:12px}
+.r{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--b)}.r:last-child{border:0}.g{flex:1}
+small,.s{color:var(--m);font-size:12px}h3{margin:0 0 8px}
+input,select,textarea,button.p{font:inherit;padding:8px;border:1px solid var(--b);border-radius:8px;background:var(--bg);color:var(--t);max-width:100%}
+button.p{background:var(--a);color:#fff;border:0;cursor:pointer}button.x{background:none;border:0;color:var(--m);cursor:pointer}
+.f{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.f input[type=text]{flex:1;min-width:140px}
+.bars{display:flex;gap:8px;align-items:flex-end;height:110px}.bars div{flex:1;text-align:center}.bars i{display:block;background:var(--a);border-radius:4px 4px 0 0}
+.pg{height:8px;background:var(--b);border-radius:4px;overflow:hidden}.pg i{display:block;height:100%;background:var(--ok)}
+.m{padding:8px 10px;border-radius:8px;margin:6px 0;white-space:pre-wrap}.u{background:var(--a);color:#fff;margin-left:20%}.b{background:var(--bg);border:1px solid var(--b);margin-right:10%}
+.bad{color:var(--bad)}.ok{color:var(--ok)}#chat{max-height:50vh;overflow:auto}.note{font-weight:600}button:disabled{opacity:.5}
+</style></head><body>
+<header><b>APEX</b><span id="dt"></span></header><main id="m"></main><nav id="nav"></nav>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10),TD=()=>iso(new Date());
+const add=(s,n)=>{const d=new Date(s+'T00:00');d.setDate(d.getDate()+n);return iso(d)},uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36);
+const isDate=s=>{try{return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&s>='2000-01-01'&&s<='2100-12-31'&&iso(new Date(s+'T00:00'))===s}catch{return false}};
+const TRK={ese:'ESE',uni:'University'},ST=['Not started','Learning','Done'],REV=[1,3,7,21],SLOT_LIMIT=60,ID=/^[\w-]{1,40}$/,MAXMOVES=3;
+const DEF=()=>({v:2,rev:0,ep:uid(),tasks:[],topics:[],marks:[],set:{cap:240,rOn:false,rAt:'06:00',lastR:'',lastRs:'',url:'http://localhost:11434/v1',model:'llama3.2',key:'',keyFor:''}});
+/* Provisional starter outline: NOT the official UPSC syllabus. */
+const SEED={'Strength of Materials':['Stress & strain','Bending & shear','Torsion','Columns & struts'],'Structural Analysis':['Determinacy','Influence lines','Slope-deflection & moment distribution','Matrix methods'],'RCC & Prestressed':['Limit state design','Beams & slabs','Columns & footings','Prestressing losses'],'Steel Structures':['Connections','Tension & compression members','Beams & plate girders'],'Geotechnical Engg':['Soil classification','Permeability & seepage','Consolidation','Shear strength','Foundations'],'Fluid Mechanics & Hydraulics':['Fluid statics','Flow equations','Pipe flow','Open channel flow'],'Hydrology & Irrigation':['Rainfall-runoff','Hydrographs','Canals & water requirement'],'Environmental Engg':['Water treatment','Wastewater treatment','Air & noise pollution'],'Transportation Engg':['Geometric design','Pavement design','Traffic engineering'],'Surveying':['Levelling','Theodolite & traversing','Curves'],'Construction & Management':['CPM/PERT','Estimating & costing','Materials']};
+let S,tab='today',chat=[],busy=false,note='',noteBad=false,ed=null,drafts={},lastDay=TD(),warn='',BASE,rep=null,bc=null,safes=[],opBusy=false,noSave=false,lost=false;
+const say=(m,bad)=>{note=m;noteBad=!!bad};
+/* ---- storage (IndexedDB) ---- */
+let _db;const db=()=>_db||(_db=new Promise((r,j)=>{const q=indexedDB.open('apex',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>r(q.result);q.onerror=()=>{_db=null;j(q.error)}}));
+const getK=async k=>{const d=await db();return new Promise((r,j)=>{const g=d.transaction('kv').objectStore('kv').get(k);g.onsuccess=()=>r(g.result);g.onerror=()=>j(g.error)})};
+const putK=async(k,o)=>{const d=await db();return new Promise((r,j)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(o,k);t.oncomplete=()=>r(true);t.onerror=t.onabort=()=>j(t.error)})};
+const CL=o=>JSON.parse(JSON.stringify(o));
+const delK=async k=>{const d=await db();return new Promise((r,j)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').delete(k);t.oncomplete=()=>r(true);t.onerror=t.onabort=()=>j(t.error)})};
+const listSafe=async()=>{const d=await db();return new Promise((r,j)=>{const q=d.transaction('kv').objectStore('kv').getAllKeys(IDBKeyRange.bound('safety:','safety;'));q.onsuccess=()=>r(q.result.reverse());q.onerror=()=>j(q.error)})};
+/* safety copies: made before import, restore, erase and repair (newest 8 kept); API keys are never copied */
+async function safe(why,data){let ok=false;try{const c=CL(data);if(c&&c.set&&typeof c.set==='object'){delete c.set.key;delete c.set.keyFor}await putK('safety:'+Date.now()+':'+why,{t:new Date().toISOString(),why,data:c});ok=true}catch(e){}try{for(const k of (await listSafe()).slice(8))await delK(k)}catch(e){}return ok}
+const noCopy=()=>{say('Could not create a safety copy (browser storage may be full or blocked), so nothing was changed. Export a backup, free some space and try again.',1);render()};
+const RO_OK=new Set(['nav','send','clr','perm','test','exp','xc','ce','rw']),RO_MSG='Read-only mode: saving is paused to protect your original data, so changes are blocked. You can still view and export. Free browser storage, then reload.',
+LOST_MSGS={rolledback:'Browser storage holds an OLDER version of your data than this window (it was probably restored from a backup or an older copy). Nothing was overwritten and changes are blocked. Export a backup, or replace the older stored data with this window\'s newer data (the stored data is kept as a safety copy). If you reload instead, this window\'s newer data is lost.',missing:'Browser storage for APEX is empty (cleared or evicted, possibly from another window), but this window still holds your data. Nothing was overwritten and changes are blocked. Export a backup, or write this window\'s data back to storage. If you reload instead, this window\'s data is lost.',replaced:'Browser storage now holds a different APEX data set (another window started fresh after storage was cleared). Nothing was overwritten and changes are blocked. Export a backup, or replace the stored data with this window\'s data (the stored data is kept as a safety copy). If you reload instead, this window\'s data is lost.'},
+LOST_BLOCK='Changes are blocked until you resolve the storage problem shown at the top: write this window\'s data back to storage, or export a backup.',
+blockMsg=()=>noSave?RO_MSG:LOST_BLOCK,
+setLost=r=>{lost=r;if(!noSave)warn=LOST_MSGS[r];render()},clearLost=()=>{lost=false;warn=''};
+async function refreshSafe(){const o=[];for(const k of await listSafe()){const c=await getK(k),d=(c&&c.data)||{};o.push({key:k,t:c&&c.t,why:c&&c.why,tasks:Array.isArray(d.tasks)?d.tasks.length:0,topics:Array.isArray(d.topics)?d.topics.length:0,marks:Array.isArray(d.marks)?d.marks.length:0})}safes=o}
+/* concurrency: every save is a compare-and-set on S.rev inside ONE readwrite transaction; on conflict the stored state is merged by record id */
+const BKS=['tasks','topics','marks'];
+function diff(b,c){const d={set:{}};for(const k of BKS){const bm=new Map(b[k].map(x=>[x&&x.id,JSON.stringify(x)])),cm=new Set(c[k].map(x=>x&&x.id));d[k]={put:c[k].filter(x=>bm.get(x&&x.id)!==JSON.stringify(x)),del:[...bm.keys()].filter(i=>!cm.has(i))}}for(const k of Object.keys(c.set))if(JSON.stringify(c.set[k])!==JSON.stringify(b.set[k]))d.set[k]=c.set[k];return d}
+function apply(s,d){for(const k of BKS){const del=new Set(d[k].del);s[k]=s[k].filter(x=>!del.has(x&&x.id));for(const x of d[k].put){const i=s[k].findIndex(y=>y&&y.id===x.id);if(i<0)s[k].push(x);else s[k][i]=x}}Object.assign(s.set,d.set);return s}
+let mgen=0;
+function merge(raw){mgen++;const r=fromRaw(raw),base=CL(r.s);apply(r.s,diff(BASE,S));S=r.s;BASE=base;if(ed&&!S.tasks.some(t=>t.id===ed))ed=null}
+async function sync(){if(!S)return;try{const raw=await getK('state');if(!raw){if(S.rev>0&&lost!=='missing')setLost('missing');return}if((raw.ep||'')!==(S.ep||'')){if(lost!=='replaced')setLost('replaced');return}const rr=Number.isInteger(raw.rev)?raw.rev:0;if(rr<S.rev){if(lost!=='rolledback')setLost('rolledback');return}const was=lost;let ch2=false;if(was){clearLost();ch2=true}if(rr>S.rev){merge(raw);ch2=true}if(ch2){render();if(was)await save()}}catch(e){}}
+let saveWhy='';
+/* every save is a compare-and-set against (epoch, revision) inside ONE readwrite transaction.
+   o.ep / o.rev: the stored identity the caller verified (recovery); o.min: lowest revision to write (keeps revisions monotonic) */
+async function save(force,o){o=o||{};saveWhy='';if(noSave||(lost&&!force)){saveWhy='blocked';say(noSave?'Saving is paused because a safety copy could not be made. Export a backup, free browser storage and reload.':LOST_BLOCK,1);return false}
+for(let n=0;n<6;n++){let res,snap=null;const g0=mgen,ee=o.ep!==undefined?o.ep:S.ep,er=o.rev!==undefined?o.rev:S.rev;   /* re-read each attempt: a merge changes S.rev */
+try{const d=await db();res=await new Promise((ok,no)=>{const t=d.transaction('kv','readwrite'),os=t.objectStore('kv'),g=os.get('state');let nx=0;
+g.onsuccess=()=>{const cur=g.result,sr=cur&&Number.isInteger(cur.rev)?cur.rev:0;if(cur){const sl=(cur.ep||'')!==(ee||'');if(sl||sr!==er){ok({conflict:cur,sl,rb:!sl&&sr<er});return}}else if(er>0&&!force){ok({missing:true});return}nx=cur?Math.max(sr+1,o.min||0):(er>0?Math.max(er+1,Date.now()):1);const w={...S,rev:nx,ep:ee};snap=CL(w);os.put(w,'state')};
+t.oncomplete=()=>ok({rev:nx});t.onerror=t.onabort=()=>no(t.error)})}
+catch(e){saveWhy='error';say('Could not save to this browser: '+(e&&e.message||e)+'. Export a backup now.',1);return false}
+if(res.missing){saveWhy='missing';setLost('missing');return false}
+if(res.sl){saveWhy='lineage';setLost('replaced');return false}
+if(res.rb){saveWhy='rollback';setLost('rolledback');return false}
+if(res.conflict){if(force){saveWhy='conflict';say('Another window changed your data while this was running, so nothing was replaced. The screen is refreshing with the latest data. Review it and try again.',1);setTimeout(sync,0);return false}merge(res.conflict);render();continue}
+S.rev=res.rev;S.ep=ee;if(mgen===g0&&snap)BASE=snap; /* BASE = what was WRITTEN, not the live S: edits made while the save was in flight must stay visible to diff() */if(bc)try{bc.postMessage(S.rev)}catch(e){}return true}
+saveWhy='busy';say('Could not save: the data kept changing in another window. Try again.',1);return false}
+/* ---- validation: rebuilds clean objects from whitelisted fields; throws Error(message) ---- */
+function clean(o){const E=m=>{throw new Error(m)};
+if(!o||typeof o!=='object'||Array.isArray(o))E('Not an APEX backup (expected an object).');
+for(const k of['tasks','topics','marks'])if(!Array.isArray(o[k]))E('"'+k+'" must be a list.');
+if(o.tasks.length>20000||o.topics.length>20000||o.marks.length>20000)E('Too many records.');
+const str=(v,n,max)=>{if(typeof v!=='string'||!v.trim()||v.length>max)E(n+': text missing or too long.');return v.trim()};
+const int=(v,n,lo,hi)=>{if(!Number.isInteger(v)||v<lo||v>hi)E(n+': number out of range.');return v};
+const num=(v,n)=>{if(typeof v!=='number'||!isFinite(v))E(n+': not a number.');return v};
+const dt=(v,n)=>{if(!isDate(v))E(n+': invalid date.');return v};
+const trk=(v,n)=>{if(v!=='ese'&&v!=='uni')E(n+': track must be ese or uni.');return v};
+const mk=()=>{const s=new Set();return(v,n)=>{if(typeof v!=='string'||!ID.test(v))E(n+': invalid id.');if(s.has(v))E(n+': duplicate id.');s.add(v);return v}},iT=mk(),iP=mk(),iM=mk();
+const tasks=o.tasks.map((t,i)=>{const n='Task '+(i+1);if(!t||typeof t!=='object')E(n+': not an object.');
+if(typeof t.done!=='boolean')E(n+': "done" must be true or false.');
+const r={id:iT(t.id,n),t:str(t.t,n+' title',200),track:trk(t.track,n),due:dt(t.due,n),min:int(t.min,n+' minutes',1,1440),done:t.done};
+r.doneAt=t.done?(t.doneAt==null?r.due:dt(t.doneAt,n)):null;
+if(t.moved!=null)r.moved=int(t.moved,n+' moved',0,9999);
+if(t.origDue!=null)r.origDue=dt(t.origDue,n);
+if(t.src!=null){if(t.src!=='rev')E(n+': bad source.');r.src='rev'}
+if(t.topicId!=null){if(typeof t.topicId!=='string'||!ID.test(t.topicId))E(n+': bad topicId.');r.topicId=t.topicId}
+if(t.k!=null){if(!REV.includes(t.k))E(n+': bad revision interval.');r.k=t.k}
+return r});
+const topics=o.topics.map((t,i)=>{const n='Topic '+(i+1);if(!t||typeof t!=='object')E(n+': not an object.');
+let rk=[];if(t.revK!=null){if(!Array.isArray(t.revK)||t.revK.some(k=>!REV.includes(k)))E(n+': bad revision list.');rk=[...new Set(t.revK)]}
+return{id:iP(t.id,n),track:trk(t.track,n),subj:str(t.subj,n+' subject',100),name:str(t.name,n+' name',200),st:int(t.st,n+' status',0,2),revK:rk}});
+const marks=o.marks.map((m,i)=>{const n='Mark '+(i+1);if(!m||typeof m!=='object')E(n+': not an object.');
+const r={id:iM(m.id,n),exam:str(m.exam,n+' exam',100),subj:str(m.subj,n+' subject',100),sc:num(m.sc,n+' score'),max:num(m.max,n+' max'),d:dt(m.d,n)};
+if(r.sc<0)E(n+': negative score.');if(r.max<=0)E(n+': max must be above 0.');if(r.sc>r.max)E(n+': score above max.');return r});
+const s=o.set==null?{}:o.set;if(typeof s!=='object'||Array.isArray(s))E('"set" must be an object.');const d=DEF().set;
+const set={cap:s.cap==null?d.cap:int(s.cap,'cap',15,1440),rOn:s.rOn==null?false:(typeof s.rOn==='boolean'?s.rOn:E('rOn must be true/false.')),
+rAt:s.rAt==null?d.rAt:(/^([01]\d|2[0-3]):[0-5]\d$/.test(s.rAt)?s.rAt:E('Bad reminder time.')),
+lastR:s.lastR?dt(s.lastR,'lastR'):'',lastRs:s.lastRs?dt(s.lastRs,'lastRs'):'',url:d.url,model:d.model,key:'',keyFor:''};
+if(s.url!=null){if(typeof s.url!=='string'||s.url.length>300)E('Bad AI URL.');if(s.url){try{if(!/^https?:$/.test(new URL(s.url).protocol))throw 0}catch{E('AI URL must be http(s).')}}set.url=s.url}
+if(s.model!=null){if(typeof s.model!=='string'||s.model.length>100)E('Bad AI model.');set.model=s.model}
+if(s.keyFor!=null){if(typeof s.keyFor!=='string'||s.keyFor.length>300)E('Bad key binding.');set.keyFor=s.keyFor}
+return{v:2,rev:Number.isInteger(o.rev)&&o.rev>=0?o.rev:0,ep:typeof o.ep==='string'&&/^[\w-]{1,40}$/.test(o.ep)?o.ep:'',tasks,topics,marks,set}}
+/* repair: coerces invalid records; marks that cannot be repaired without inventing numbers are quarantined (reported, and kept in the safety copy) */
+function repair(raw){const it=[],isO=x=>x&&typeof x==='object'&&!Array.isArray(x),T=TD();let q=0;
+if(!isO(raw))it.push('Stored data was not an object; started empty.');const r0=isO(raw)?raw:{};
+const arr=(v,n)=>{if(Array.isArray(v)){if(v.length>20000){it.push(n+': only the first 20000 records were kept');return v.slice(0,20000)}return v}if(v!=null)it.push(n+' was not a list and was ignored');return[]};
+const mkid=()=>{const s=new Set();return(v,l)=>{let i=v;if(typeof i!=='string'||!ID.test(i)||s.has(i)){i=uid();it.push(l+': invalid or duplicate id replaced')}s.add(i);return i}},iT=mkid(),iP=mkid(),iM=mkid();
+const txt=(v,max,def,l,f)=>{let s=typeof v==='string'?v:(v==null?'':String(v));s=s.trim();if(!s){it.push(l+': empty '+f+' set to "'+def+'"');return def}if(s.length>max){it.push(l+': '+f+' shortened to '+max+' characters');s=s.slice(0,max)}return s};
+const lab=(p,v)=>p+' "'+String(v).slice(0,30)+'"';
+const tasks=arr(r0.tasks,'Tasks').map((t,i)=>{if(!isO(t)){q++;it.push('Task '+(i+1)+': not a record, quarantined');return null}const l=lab('Task',t.t);
+const r={id:iT(t.id,l),t:txt(t.t,200,'(untitled)',l,'title'),track:t.track==='uni'?'uni':'ese'};if(t.track!=='ese'&&t.track!=='uni')it.push(l+': track set to ESE');
+let m=Number(t.min);if(t.min==null||t.min===''||!isFinite(m)||m<1){it.push(l+': minutes '+JSON.stringify(t.min)+' replaced with 30');m=30}else if(!Number.isInteger(m)||m>1440){const n=Math.min(1440,Math.max(1,Math.round(m)));it.push(l+': minutes '+m+' changed to '+n);m=n}r.min=m;
+if(isDate(t.due))r.due=t.due;else{it.push(l+': invalid date replaced with today');r.due=T}
+r.done=t.done===true||t.done==='true';r.doneAt=r.done?(isDate(t.doneAt)?t.doneAt:r.due):null;
+if(Number.isInteger(t.moved)&&t.moved>=0&&t.moved<=9999)r.moved=t.moved;if(isDate(t.origDue))r.origDue=t.origDue;
+if(t.src==='rev')r.src='rev';if(typeof t.topicId==='string'&&ID.test(t.topicId))r.topicId=t.topicId;if(REV.includes(t.k))r.k=t.k;return r}).filter(Boolean);
+const topics=arr(r0.topics,'Topics').map((t,i)=>{if(!isO(t)){q++;it.push('Topic '+(i+1)+': not a record, quarantined');return null}const l=lab('Topic',t.name);
+let st=Number(t.st);if(!Number.isInteger(st)||st<0||st>2){it.push(l+': status reset to Not started');st=0}if(t.track!=='ese'&&t.track!=='uni')it.push(l+': track set to ESE');
+return{id:iP(t.id,l),track:t.track==='uni'?'uni':'ese',subj:txt(t.subj,100,'(no subject)',l,'subject'),name:txt(t.name,200,'(unnamed)',l,'name'),st,revK:Array.isArray(t.revK)?[...new Set(t.revK.filter(k=>REV.includes(k)))]:[]}}).filter(Boolean);
+const marks=arr(r0.marks,'Marks').map((m,i)=>{if(!isO(m)){q++;it.push('Mark '+(i+1)+': not a record, quarantined');return null}const l=lab('Mark',m.exam),sc=Number(m.sc),mx=Number(m.max);
+if(m.sc==null||m.max==null||m.sc===''||m.max===''||!isFinite(sc)||!isFinite(mx)||sc<0||mx<=0||sc>mx){q++;it.push(l+': score '+JSON.stringify(m.sc)+' of '+JSON.stringify(m.max)+' is not valid, so it was quarantined: not in your live data, kept in the safety copy');return null}
+let d=m.d;if(!isDate(d)){it.push(l+': invalid date replaced with today');d=T}
+return{id:iM(m.id,l),exam:txt(m.exam,100,'(exam)',l,'exam'),subj:txt(m.subj,100,'General',l,'subject'),sc,max:mx,d}}).filter(Boolean);
+const s0=isO(r0.set)?r0.set:{},d0=DEF().set,set={...d0};
+if(s0.cap!=null){const c=Number(s0.cap);if(Number.isInteger(c)&&c>=15&&c<=1440)set.cap=c;else it.push('Daily cap '+JSON.stringify(s0.cap)+' reset to 240')}
+if(s0.rOn===true)set.rOn=true;if(typeof s0.rAt==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(s0.rAt))set.rAt=s0.rAt;else if(s0.rAt!=null)it.push('Reminder time reset to 06:00');
+if(isDate(s0.lastR))set.lastR=s0.lastR;if(isDate(s0.lastRs))set.lastRs=s0.lastRs;
+const okUrl=u=>{try{return typeof u==='string'&&u.length<=300&&/^https?:$/.test(new URL(u).protocol)}catch(e){return false}};
+if(s0.url!=null){if(s0.url===''||okUrl(s0.url))set.url=s0.url;else it.push('AI URL was invalid and was reset')}
+if(typeof s0.model==='string'&&s0.model.length<=100)set.model=s0.model;
+set.key=typeof s0.key==='string'?s0.key:'';set.keyFor=typeof s0.keyFor==='string'&&s0.keyFor.length<=300?s0.keyFor:'';
+return{state:{v:2,rev:Number.isInteger(r0.rev)&&r0.rev>=0?r0.rev:0,ep:typeof r0.ep==='string'&&ID.test(r0.ep)?r0.ep:'',tasks,topics,marks,set},items:it,q}}
+function fromRaw(raw){let s,items=[],q=0;try{s=clean(raw)}catch(e){const r=repair(raw);s=r.state;items=r.items;q=r.q;items.unshift('Validation failed first on: '+e.message)}
+const rs=raw&&raw.set&&typeof raw.set==='object'?raw.set:{};s.set.key=typeof rs.key==='string'?rs.key:'';mig(s);
+if(s.set.key&&!s.set.keyFor){try{s.set.keyFor=new URL(s.set.url).origin}catch(e){}}
+return{s,items,q,bad:items.length>0}}
+const keepAI=ns=>{const s=S.set;Object.assign(ns.set,{url:s.url,model:s.model,key:s.key,keyFor:s.keyFor});ns.ep=S.ep};
+function mig(s){/* v1 revision tasks had no topicId/k: link them so they are never duplicated */
+const rv=s.tasks.filter(t=>t.src==='rev'&&!t.topicId);
+s.topics.forEach(tp=>{const m=rv.filter(t=>!t.topicId&&t.t==='Revise: '+tp.name&&t.track===tp.track).sort((a,b)=>a.due<b.due?-1:1).slice(0,4);
+m.forEach((t,i)=>{t.topicId=tp.id;t.k=REV[i]});if(m.length)tp.revK=[...new Set([...(tp.revK||[]),...REV.slice(0,m.length)])]})}
+/* ---- capacity, rescheduling, revisions ---- */
+const dayLoad=(d,x)=>S.tasks.reduce((a,t)=>a+(t.due===d&&t.id!==x?+t.min||0:0),0);
+const slot=(from,min,x,lim=SLOT_LIMIT)=>{if(min>S.set.cap)return null;for(let i=0;i<=lim;i++){const d=add(from,i);if(dayLoad(d,x)+min<=S.set.cap)return d}return null};
+function resched(){const t0=TD(),od=S.tasks.filter(t=>!t.done&&t.due<t0).sort((a,b)=>a.due<b.due?-1:1),r={mv:0,none:[],often:[]};
+for(const t of od){if((t.moved||0)>=MAXMOVES){r.often.push(t);continue}const d=slot(t0,t.min,t.id);if(!d){r.none.push(t);continue}t.origDue=t.origDue||t.due;t.due=d;t.moved=(t.moved||0)+1;r.mv++}return r}
+function rsMsg(r){const p=[];if(r.mv)p.push(r.mv+' missed task(s) rescheduled.');
+if(r.none.length)p.push(r.none.length+' task(s) NOT moved: no free day within '+SLOT_LIMIT+' days, or longer than your daily cap. Shorten them, edit the date, or raise the cap.');
+if(r.often.length)p.push(r.often.length+' task(s) already moved '+MAXMOVES+' times and left overdue. Decide: edit, split or delete.');return p.join(' ')||'No missed tasks.'}
+function mkRev(tp){let n=0,shift=0;const miss=[];
+REV.forEach(k=>{if(tp.revK.includes(k))return;
+if(S.tasks.some(t=>t.src==='rev'&&t.topicId===tp.id&&t.k===k)){tp.revK.push(k);return}
+const want=add(TD(),k),d=slot(want,30,null,14);if(!d){miss.push('+'+k+'d');return}
+S.tasks.push({id:uid(),t:'Revise: '+tp.name,track:tp.track,due:d,min:30,done:false,src:'rev',topicId:tp.id,k});tp.revK.push(k);n++;if(d!==want)shift++});
+return(n?n+' revision task(s) scheduled'+(shift?' ('+shift+' pushed later because those days were full)':'')+'. ':'')+(miss.length?'Could not fit revision '+miss.join(', ')+' (days full or cap below 30 min); it will retry next time you mark this topic Done.':'')}
+/* ---- notifications ---- */
+const notifOK=()=>'Notification' in window;
+async function notify(t,b){if(!notifOK()||Notification.permission!=='granted')return false;try{const r=await navigator.serviceWorker.getRegistration();if(r)await r.showNotification(t,{body:b,icon:'icon-192.png',tag:'apex-'+TD()});else new Notification(t,{body:b});return true}catch{return false}}
+function chk(){if(!S)return;if(TD()!==lastDay){lastDay=TD();delete drafts.td;autoRs();render()}
+if(!S.set.rOn||noSave||lost||!notifOK()||Notification.permission!=='granted')return;const t0=TD();
+if(new Date().toTimeString().slice(0,5)>=S.set.rAt&&S.set.lastR!==t0){S.set.lastR=t0;if(!noSave)save();const c=S.tasks.filter(t=>!t.done&&t.due<=t0);
+notify('APEX: study time',c.length?c.length+' task(s), '+c.reduce((a,t)=>a+(+t.min||0),0)+' min planned':'Nothing planned today.')}}
+function autoRs(){if(noSave||lost||S.set.lastRs===TD())return;S.set.lastRs=TD();const r=resched();if(r.mv||r.none.length||r.often.length)say(rsMsg(r),r.none.length||r.often.length);save()}
+/* ---- views ---- */
+const row=t=>`<div class="r"><input type="checkbox" aria-label="Done" ${t.done?'checked':''} data-a="tog" data-i="${esc(t.id)}"><div class="g"><div ${t.done?'style="text-decoration:line-through;opacity:.6"':''}>${esc(t.t)}</div><small>${esc(TRK[t.track]||'?')} · ${esc(t.min)}m · ${esc(t.due)}${t.moved?' · moved ×'+esc(t.moved):''}</small></div><button class="x" aria-label="Edit" data-a="et" data-i="${esc(t.id)}">✎</button><button class="x" aria-label="Delete" data-a="dt" data-i="${esc(t.id)}">✕</button></div>`;
+const trkSel=(id,v)=>`<select id="${id}"><option value="ese" ${v==='ese'?'selected':''}>ESE</option><option value="uni" ${v==='uni'?'selected':''}>University</option></select>`;
+function vToday(){const t0=TD(),L=S.tasks.filter(t=>t.due===t0||(!t.done&&t.due<t0)),pl=L.filter(t=>!t.done).reduce((a,t)=>a+(+t.min||0),0),dn=L.filter(t=>t.done).reduce((a,t)=>a+(+t.min||0),0),od=L.filter(t=>!t.done&&t.due<t0).length,up=S.tasks.filter(t=>!t.done&&t.due>t0).sort((a,b)=>a.due<b.due?-1:1).slice(0,8),et=ed&&S.tasks.find(x=>x.id===ed),ld=dayLoad(t0);
+return `<div class="card"><h3>Today</h3><div class="pg"><i style="width:${Math.min(100,dn/Math.max(1,dn+pl)*100)}%"></i></div><small>${dn} min done · ${pl} min left · today planned ${ld} of ${esc(S.set.cap)} min${ld>S.set.cap?' <span class="bad">· over cap (older data)</span>':''}</small>
+${od?`<p class="bad">${od} overdue. <button class="p" data-a="rs">Reschedule missed</button></p>`:''}${L.map(row).join('')||'<p class="s">No tasks for today.</p>'}</div>
+<div class="card"><h3>${et?'Edit task':'Add task'}</h3><div class="f"><input type="text" id="tt" maxlength="200" placeholder="e.g. SOM: bending stress problems" value="${esc(et?et.t:'')}">${trkSel('tk',et?et.track:'ese')}<input type="date" id="td" value="${esc(et?et.due:t0)}"><input type="number" id="tm" value="${et?esc(et.min):60}" min="1" max="${esc(S.set.cap)}" step="1" style="width:80px" aria-label="Minutes"><button class="p" data-a="${et?'ut':'at'}">${et?'Save':'Add'}</button>${et?'<button class="x" data-a="ce">Cancel</button>':''}</div><small>Minutes per task: 1 to ${esc(S.set.cap)} (your daily cap). A day is never filled past the cap.</small></div>
+${up.length?`<div class="card"><h3>Upcoming</h3>${up.map(row).join('')}</div>`:''}`}
+function vSyl(){const g={};S.topics.forEach(t=>{const k=t.track+'\u0001'+t.subj;(g[k]=g[k]||{track:t.track,subj:t.subj,a:[]}).a.push(t)});
+return `<div class="card"><h3>Add topic</h3><div class="f">${trkSel('yk','ese')}<input type="text" id="ys" maxlength="100" placeholder="Subject"><input type="text" id="yn" maxlength="200" placeholder="Topic"><button class="p" data-a="ay">Add</button></div>
+<textarea id="yb" rows="3" style="width:100%" placeholder="Bulk: one per line, Subject | Topic"></textarea><div class="f"><button class="p" data-a="ab">Bulk add</button><button class="p" data-a="seed">Load provisional ESE outline</button></div><small><b>Provisional:</b> the starter outline is a rough list written by this app's author, not the official UPSC syllabus. Verify and edit it against the current ESE notification on upsc.gov.in before relying on it.</small></div>
+${Object.keys(g).sort().map(k=>{const G=g[k],a=G.a,d=a.filter(t=>t.st==2).length;return `<div class="card"><b>${esc(G.subj)}</b> <small>${esc(TRK[G.track]||'?')} · ${d}/${a.length}</small><div class="pg"><i style="width:${d/a.length*100}%"></i></div>${a.map(t=>`<div class="r"><div class="g">${esc(t.name)}</div><button class="p" data-a="cy" data-i="${esc(t.id)}" style="opacity:${[.5,.8,1][t.st===2?2:t.st===1?1:0]}">${esc(ST[t.st]||'?')}</button><button class="x" aria-label="Delete" data-a="dy" data-i="${esc(t.id)}">✕</button></div>`).join('')}</div>`}).join('')||'<p class="s">No topics yet.</p>'}`}
+function vMarks(){const M=[...S.marks].sort((a,b)=>a.d<b.d?1:-1),s={};M.forEach(m=>{(s[m.subj]=s[m.subj]||[]).push(m.sc/m.max*100)});
+return `<div class="card"><h3>Add record</h3><div class="f"><input type="text" id="me" maxlength="100" placeholder="Exam (e.g. Internal 1)"><input type="text" id="mj" maxlength="100" placeholder="Subject"><input type="number" id="ms" placeholder="Score" min="0" step="any" style="width:80px"><input type="number" id="mx" placeholder="Max" value="100" min="0.01" step="any" style="width:80px"><input type="date" id="md" value="${TD()}"><button class="p" data-a="am">Add</button></div></div>
+<div class="card"><h3>Subject averages</h3>${Object.entries(s).map(([k,v])=>`<div class="r"><div class="g">${esc(k)}</div><b>${(v.reduce((a,b)=>a+b,0)/v.length).toFixed(1)}%</b></div>`).join('')||'<p class="s">No data.</p>'}</div>
+<div class="card"><h3>Records</h3>${M.map(m=>`<div class="r"><div class="g">${esc(m.exam)} · ${esc(m.subj)}<br><small>${esc(m.d)}</small></div><b>${esc(m.sc)}/${esc(m.max)}</b><button class="x" aria-label="Delete" data-a="dm" data-i="${esc(m.id)}">✕</button></div>`).join('')||'<p class="s">None.</p>'}</div>`}
+function vStats(){const days=[...Array(7)].map((_,i)=>add(TD(),i-6)),mins=days.map(d=>S.tasks.filter(t=>t.done&&t.doneAt===d).reduce((a,t)=>a+(+t.min||0),0)),mx=Math.max(60,...mins);
+let st=0,d=TD();if(!S.tasks.some(t=>t.done&&t.doneAt===d))d=add(d,-1);while(S.tasks.some(t=>t.done&&t.doneAt===d)){st++;d=add(d,-1)}
+const pc=k=>{const a=S.topics.filter(t=>t.track===k);return a.length?Math.round(a.filter(t=>t.st==2).length/a.length*100)+'% ('+a.filter(t=>t.st==2).length+'/'+a.length+')':'no topics'};
+const all=S.marks.map(m=>m.sc/m.max*100),rv=S.tasks.filter(t=>t.src==='rev'&&!t.done&&t.due<=TD()).length;
+return `<div class="card"><h3>Minutes studied, last 7 days</h3><div class="bars">${mins.map((m,i)=>`<div><small>${m}</small><i style="height:${m/mx*80}px"></i><small>${esc(days[i].slice(5))}</small></div>`).join('')}</div></div>
+<div class="card"><div class="r"><div class="g">Streak</div><b>${st} day(s)</b></div><div class="r"><div class="g">ESE syllabus done</div><b>${pc('ese')}</b></div><div class="r"><div class="g">University syllabus done</div><b>${pc('uni')}</b></div><div class="r"><div class="g">Revisions due</div><b>${rv}</b></div><div class="r"><div class="g">Average marks</div><b>${all.length?(all.reduce((a,b)=>a+b,0)/all.length).toFixed(1)+'%':'-'}</b></div></div>`}
+function vTutor(){return `<div class="card"><h3>AI tutor (optional)</h3><small>Needs a provider in Settings. Everything else in APEX works without it. Messages go to the provider you configured.</small>
+<div id="chat">${chat.map(c=>`<div class="m ${c.role=='user'?'u':'b'}">${esc(c.content)}</div>`).join('')}${busy?'<p class="s">Waiting for the AI…</p>':''}</div>
+<div class="f" style="margin-top:8px"><input type="text" id="ci" placeholder="Ask, e.g. teach me bending stress from basics" style="flex:1"><button class="p" data-a="send" ${busy?'disabled':''}>Send</button><button class="x" data-a="clr">Clear chat</button></div></div>`}
+function vSet(){const s=S.set,np=notifOK()?Notification.permission:'unsupported';
+return `${vRepair()}<div class="card"><h3>Planner</h3><div class="f"><label>Daily study cap (min, 15-1440) <input type="number" id="sc" value="${esc(s.cap)}" min="15" max="1440" style="width:90px"></label></div>
+<div class="f"><label><input type="checkbox" id="sr" ${s.rOn?'checked':''}> Daily reminder at <input type="time" id="sa" value="${esc(s.rAt)}"></label></div>
+<small>Notification permission: <b>${esc(np)}</b>. Reminders show only while APEX is open or still running in the background; browsers can pause it at any time. APEX cannot guarantee a reminder while it is closed, so use a phone alarm for anything critical. Permission is requested only when you press the button below.</small>
+<div class="f" style="margin-top:8px"><button class="p" data-a="perm">Allow notifications</button><button class="p" data-a="test">Send test</button></div></div>
+<div class="card"><h3>AI provider (optional, any OpenAI-compatible API)</h3><div class="f"><input type="text" id="au" value="${esc(s.url)}" maxlength="300" style="width:100%" placeholder="Base URL"><input type="text" id="am" value="${esc(s.model)}" maxlength="100" placeholder="Model"><input type="password" id="ak" value="${esc(s.key)}" autocomplete="off" placeholder="API key (if needed)"></div>
+<small><b>Security:</b> a key saved here is stored unencrypted in this browser's IndexedDB. Anyone with access to this device or browser profile, a malicious extension, or any script running on this page can read it. Use a key with tight limits, or leave it empty and use a local model. It is never included in backups, and it is only ever sent to the endpoint it was saved with.</small></div>
+<div class="card"><button class="p" data-a="ss">Save settings</button></div>
+${vSafe()}<div class="card"><h3>Backup</h3><div class="f"><button class="p" data-a="exp">Export JSON</button><label class="p" style="padding:8px;border-radius:8px;background:var(--a);color:#fff">Import JSON<input type="file" id="imp" accept=".json,application/json" hidden></label><button class="x bad" data-a="rst">Erase all data</button></div><small>Import replaces current data only after the whole file passes validation. Before every import, restore, erase or repair, APEX keeps a safety copy in this browser (see above). AI settings inside an imported file are ignored.</small></div>`}
+const when=t=>esc(String(t||'').replace('T',' ').slice(0,16));
+function vRepair(){if(!rep)return'';const L=rep.items.slice(0,40);return `<div class="card"><h3>Repair report</h3><small>${when(rep.t)} · ${esc(rep.items.length)} change(s)${rep.q?' · '+esc(rep.q)+' record(s) quarantined (not in your live data, kept in the safety copy)':''}. The original data is in "Safety copies" below.</small>${L.map(x=>`<div class="r"><div class="g"><small>${esc(x)}</small></div></div>`).join('')}${rep.items.length>40?`<small>…and ${esc(rep.items.length-40)} more.</small>`:''}<div class="f"><button class="p" data-a="drp">Dismiss report</button></div></div>`}
+function vSafe(){const N={'pre-import':'Before import','pre-reset':'Before erase','pre-repair':'Original before repair','v1-legacy':'Original v1 data','pre-restore':'Before restore','pre-overwrite':'Before overwrite'};
+return `<div class="card"><h3>Safety copies</h3><small>Automatic copies made before import, restore, erase and repair. They stay in this browser only. API keys are not included. The newest 8 are kept.</small>${safes.map(c=>`<div class="r"><div class="g"><b>${esc(N[c.why]||c.why)}</b><br><small>${when(c.t)} · ${esc(c.tasks)} tasks, ${esc(c.topics)} topics, ${esc(c.marks)} marks</small></div><button class="p" data-a="rc" data-i="${esc(c.key)}">Restore</button><button class="x" data-a="xc" data-i="${esc(c.key)}">Export</button></div>`).join('')||'<p class="s">None yet.</p>'}</div>`}
+const V={today:vToday,syl:vSyl,marks:vMarks,stats:vStats,tutor:vTutor,set:vSet},NAV=[['today','Today'],['syl','Syllabus'],['marks','Marks'],['stats','Stats'],['tutor','Tutor'],['set','Settings']];
+/* render keeps whatever the user typed: values are captured from the DOM, optionally overridden, then restored */
+function render(over,reset){const a=document.activeElement,fid=a&&a.id,ss=a&&a.selectionStart,se=a&&a.selectionEnd;
+if(reset)drafts={};else document.querySelectorAll('#m [id]').forEach(el=>{if(el.type!=='file')drafts[el.id]=el.type==='checkbox'?el.checked:el.value});
+if(over)Object.assign(drafts,over);
+$('#dt').textContent=new Date().toDateString();$('#nav').innerHTML=NAV.map(([k,l])=>`<button data-a="nav" data-i="${k}" class="${tab==k?'on':''}">${l}</button>`).join('');
+$('#m').innerHTML=(warn?`<div class="card note bad" role="alert">${esc(warn)} ${lost&&!noSave?'<button class="p" data-a="rw">Write this window\'s data to storage</button> <button class="p" data-a="exp">Export backup</button>':'<button class="x" data-a="dw">Dismiss</button>'}</div>`:'')+(note?`<div class="card note ${noteBad?'bad':'ok'}" role="status">${esc(note)}</div>`:'')+V[tab]();
+document.querySelectorAll('#m [id]').forEach(el=>{if(el.type==='file'||!(el.id in drafts))return;if(el.type==='checkbox')el.checked=!!drafts[el.id];else el.value=drafts[el.id]});
+if(fid){const el=document.getElementById(fid);if(el){el.focus();try{if(ss!=null)el.setSelectionRange(ss,se)}catch{}}}
+const c=$('#chat');if(c)c.scrollTop=c.scrollHeight}
+const val=id=>$('#'+id).value.trim();
+const SYS='You are a patient civil engineering tutor for a B.Tech student preparing for UPSC ESE. Start from his current level, teach ONE concept at a time in simple language with a worked example, then check understanding with a short question before moving on. Let him attempt problems before showing solutions. Mark his answers honestly, separating a correct answer from real understanding. Raise difficulty gradually. Give a full solution only if he asks. Be concise and use bullets.';
+async function send(){const el=$('#ci'),q=el?el.value.trim():'';if(!q||busy)return;const s=S.set;let base;
+try{const u=new URL(s.url);if(!/^https?:$/.test(u.protocol))throw 0;base=u.href.replace(/\/$/,'')}catch{say('AI is not set up: enter a valid http(s) base URL in Settings. The rest of APEX works without AI.',1);render();return}
+if(!s.model){say('AI is not set up: enter a model name in Settings.',1);render();return}
+if(s.key){const U=new URL(s.url),loc=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(U.hostname);if(U.protocol==='http:'&&!loc){say('Your API key will not be sent over plain http to a non-local server. Use https or remove the key.',1);render();return}if(s.keyFor!==U.origin){say('Your API key was saved for '+(s.keyFor||'no endpoint')+', not '+U.origin+'. Open Settings and press Save settings to confirm the endpoint.',1);render();return}}
+chat.push({role:'user',content:q});busy=true;say('');render({ci:''});
+let back=null;const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),60000),red=t=>s.key?String(t).split(s.key).join('[key]'):String(t);
+try{const r=await fetch(base+'/chat/completions',{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json',...(s.key?{Authorization:'Bearer '+s.key}:{})},body:JSON.stringify({model:s.model,messages:[{role:'system',content:SYS},...chat.slice(-20)]})});
+if(!r.ok){const m={401:'the provider rejected the key (401)',403:'access refused (403)',404:'endpoint or model not found (404)',429:'rate limit or quota reached (429)'}[r.status]||'server error '+r.status;throw new Error(m+'. '+red((await r.text().catch(()=>'')).slice(0,150)))}
+let j;try{j=await r.json()}catch{throw new Error('the endpoint did not return JSON. Check the base URL.')}
+const c=j&&j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content;if(typeof c!=='string')throw new Error('unexpected response format (not an OpenAI-compatible chat API).');
+chat.push({role:'assistant',content:c})}
+catch(e){chat.pop();say('AI request failed: '+(e.name==='AbortError'?'timed out after 60 s.':e instanceof TypeError?'cannot reach the server (offline, wrong URL, blocked by CORS, or an https page calling plain http).':red(e.message)),1);back={ci:q}}
+clearTimeout(tm);busy=false;render(back)}
+const parseTask=()=>({t:val('tt'),track:val('tk'),due:val('td'),min:Number(val('tm'))});
+function chkTask(f,x){if(!f.t)return'Title is required.';if(f.t.length>200)return'Title is too long (max 200).';
+if(f.track!=='ese'&&f.track!=='uni')return'Pick ESE or University.';if(!isDate(f.due))return'Enter a valid date.';
+if(!Number.isInteger(f.min)||f.min<1)return'Duration must be a whole number of minutes, 1 or more.';
+if(f.min>S.set.cap)return'Duration '+f.min+' min is above your daily cap ('+S.set.cap+'). Split the task or raise the cap in Settings.';
+const old=x&&S.tasks.find(t=>t.id===x);if(f.due<TD()&&!(old&&old.due===f.due))return'That date is in the past.';
+if(f.due>=TD()&&(!old||f.due!==old.due||f.min>old.min)){const l=dayLoad(f.due,x);if(l+f.min>S.set.cap){const s=slot(f.due,f.min,x);return{s,msg:f.due+' already has '+l+' of '+S.set.cap+' min planned; this task needs '+f.min+'. '+(s?'Date changed to '+s+', the next day with room. Press the button again to confirm.':'No day with room within '+SLOT_LIMIT+' days. Shorten the task or raise the cap.')}}}return''}
+const bad=(m)=>{say(m,1);render()};
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b||!S)return;const a=b.dataset.a,i=b.dataset.i;let ch=true,over=null;
+try{if((noSave||lost)&&(!RO_OK.has(a)||(a==='rw'&&noSave))){say(blockMsg(),1);render();return}if(a!=='nav')say('');
+if(a=='nav'){tab=i;say('');ch=false;if(i==='set')refreshSafe().then(()=>render()).catch(()=>{})}
+else if(a=='tog'){const t=S.tasks.find(x=>x.id===i);if(t){t.done=!t.done;t.doneAt=t.done?TD():null}}
+else if(a=='dt'){S.tasks=S.tasks.filter(x=>x.id!==i);if(ed===i){ed=null;over={tt:'',tk:'ese',td:TD(),tm:60}}}
+else if(a=='et'){const t=S.tasks.find(x=>x.id===i);if(t){ed=i;over={tt:t.t,tk:t.track,td:t.due,tm:t.min}}ch=false}
+else if(a=='ce'){ed=null;over={tt:'',tk:'ese',td:TD(),tm:60};ch=false}
+else if(a=='at'||a=='ut'){const f=parseTask(),x=a=='ut'?ed:null,er=chkTask(f,x);if(er){say(er.msg||er,1);render(er.s?{td:er.s}:null);return}
+if(x){const t=S.tasks.find(y=>y.id===x);Object.assign(t,f);ed=null;say('Task updated.')}else{S.tasks.push({id:uid(),...f,done:false});say('Task added.')}over={tt:'',tk:'ese',td:TD(),tm:60}}
+else if(a=='rs'){const r=resched();say(rsMsg(r),!!(r.none.length||r.often.length))}
+else if(a=='ay'){const n={track:val('yk'),subj:val('ys'),name:val('yn')};if(!n.subj||!n.name||n.subj.length>100||n.name.length>200)return bad('Subject (max 100) and topic (max 200) are required.');
+if(S.topics.some(t=>t.track===n.track&&t.subj===n.subj&&t.name===n.name))return bad('That topic already exists.');S.topics.push({id:uid(),...n,st:0,revK:[]});over={yn:''}}
+else if(a=='ab'){let ad=0,sk=0;val('yb').split('\n').forEach(l=>{const[p,q]=l.split('|').map(x=>x&&x.trim());if(!p&&!q&&!l.trim())return;
+if(!p||!q||p.length>100||q.length>200||S.topics.some(t=>t.track===val('yk')&&t.subj===p&&t.name===q)){sk++;return}S.topics.push({id:uid(),track:val('yk'),subj:p,name:q,st:0,revK:[]});ad++});say(ad+' added, '+sk+' skipped (blank, malformed, too long or duplicate).',!ad&&sk>0);over={yb:''}}
+else if(a=='seed'){let n=0;Object.entries(SEED).forEach(([s,l])=>l.forEach(x=>{if(!S.topics.some(t=>t.track=='ese'&&t.subj==s&&t.name==x)){S.topics.push({id:uid(),track:'ese',subj:s,name:x,st:0,revK:[]});n++}}));say(n+' provisional topics added (not the official syllabus).')}
+else if(a=='cy'){const t=S.topics.find(x=>x.id===i);if(t){t.st=(t.st+1)%3;if(!Array.isArray(t.revK))t.revK=[];if(t.st==2){const m=mkRev(t);if(m)say(m,/Could not/.test(m))}}}
+else if(a=='dy')S.topics=S.topics.filter(x=>x.id!==i);
+else if(a=='am'){const m={exam:val('me'),subj:val('mj')||'General',sc:Number(val('ms')),max:Number(val('mx')),d:val('md')};
+if(!m.exam||m.exam.length>100||m.subj.length>100)return bad('Exam name is required (max 100 characters).');if(val('ms')===''||!isFinite(m.sc)||val('mx')===''||!isFinite(m.max))return bad('Enter numeric score and maximum.');
+if(m.sc<0)return bad('Score cannot be negative.');if(m.max<=0)return bad('Maximum must be above 0.');if(m.sc>m.max)return bad('Score cannot exceed the maximum.');if(!isDate(m.d))return bad('Enter a valid date.');
+S.marks.push({id:uid(),...m});over={me:'',ms:''};say('Record added.')}
+else if(a=='dm')S.marks=S.marks.filter(x=>x.id!==i);
+else if(a=='dw'){warn='';ch=false}
+else if(a=='rw'){if(noSave){say(RO_MSG,1);render();return}if(!lost)return;const cur=await getK('state'),floor=S.rev+1;let o={min:floor};
+if(cur){if(!confirm('Browser storage already holds '+(lost==='rolledback'?'an older version of your data':'a different data set')+' ('+(Array.isArray(cur.tasks)?cur.tasks.length:0)+' tasks). Replace it with this window\'s data? The stored data is saved as a safety copy first.'))return;if(!await safe('pre-overwrite',cur))return noCopy();o={ep:typeof cur.ep==='string'?cur.ep:'',rev:Number.isInteger(cur.rev)?cur.rev:0,min:floor}}
+if(await save(true,o)){clearLost();say('This window\'s data was written to browser storage.')}else if(['conflict','lineage','rollback','missing'].includes(saveWhy))say('Storage changed again while you were recovering, so nothing was overwritten. Your data is still in this window and the newer stored data is untouched. Check the message at the top and try again.',1);ch=false}
+else if(a=='drp'){try{await delK('repair_report')}catch(e){}rep=null;ch=false}
+else if(a=='xc'){const c=await getK(i);if(!c)return bad('Safety copy not found.');const l=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(c.data,null,1)],{type:'application/json'}));l.href=u;l.download='apex-safety-'+String(c.why)+'-'+String(c.t).slice(0,10)+'.json';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2e4);say('Safety copy exported.');ch=false}
+else if(a=='rc'){if(opBusy)return bad('Another import, restore or erase is still running. Try again in a moment.');opBusy=true;try{const c=await getK(i);if(!c||!c.data)return bad('Safety copy not found.');let ns,items=[],q=0;try{ns=clean(c.data)}catch(er){const r=repair(c.data);ns=r.state;items=r.items;q=r.q;items.unshift('Validation failed first on: '+er.message)}
+mig(ns);if(!confirm('Restore the copy from '+String(c.t).slice(0,16).replace('T',' ')+' ('+c.why+'): '+ns.tasks.length+' tasks, '+ns.topics.length+' topics, '+ns.marks.length+' marks'+(items.length?'; '+items.length+' repair change(s) will be applied':'')+'? Your current data is saved as a new safety copy first. AI settings stay as they are.'))return;
+if(!await safe('pre-restore',S))return noCopy();keepAI(ns);const old=S;S=ns;S.rev=old.rev;if(!await save(true)){S=old;render();return}
+if(items.length){rep={t:new Date().toISOString(),q,items:items.slice(0,300)};await putK('repair_report',rep)}ed=null;say('Safety copy restored.');await refreshSafe();render(null,true);return}finally{opBusy=false}}
+else if(a=='send'){await send();return}
+else if(a=='clr'){chat=[];ch=false}
+else if(a=='perm'){if(!notifOK())say('This browser does not support notifications.',1);else if(Notification.permission==='denied')say('Notifications are blocked. Enable them for this site in the browser or system site settings, then try again.',1);
+else if(Notification.permission==='granted')say('Notifications are already allowed.');else{const p=await Notification.requestPermission();say(p==='granted'?'Notifications allowed.':'Permission not granted ('+p+'). Reminders stay off.',p!=='granted')}ch=false}
+else if(a=='test'){if(!notifOK())say('This browser does not support notifications.',1);else if(Notification.permission!=='granted')say('Press "Allow notifications" first (current: '+Notification.permission+').',1);else say(await notify('APEX','Test reminder.')?'Test notification sent. If you saw nothing, check system Do Not Disturb.':'Could not show a notification in this browser.',false);ch=false}
+else if(a=='ss'){const cap=Number(val('sc')),at=val('sa')||'06:00',u=val('au');if(!Number.isInteger(cap)||cap<15||cap>1440)return bad('Daily cap must be a whole number from 15 to 1440.');
+if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(at))return bad('Enter a valid reminder time.');if(val('am').length>100)return bad('Model name too long.');
+if(u){try{if(!/^https?:$/.test(new URL(u).protocol))throw 0}catch{return bad('AI base URL must start with http:// or https://')}}
+const key=$('#ak').value;let kf='';if(key&&u){const U=new URL(u);if(U.protocol==='http:'&&!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(U.hostname))return bad('An API key can only be saved with an https:// endpoint, or http:// on localhost.');kf=U.origin;if(S.set.key===key&&S.set.keyFor&&S.set.keyFor!==kf&&!confirm('Your saved API key will now be sent to '+kf+'. Continue?'))return}
+const t0=TD(),days=new Set(S.tasks.filter(t=>t.due>=t0&&dayLoad(t.due)>cap).map(t=>t.due));
+Object.assign(S.set,{cap,rOn:$('#sr').checked,rAt:at,url:u,model:val('am'),key,keyFor:kf});say('Saved.'+(days.size?' Warning: '+days.size+' existing day(s) exceed the new cap. Tasks were not changed; edit or reschedule them.':''),days.size>0);
+if(S.set.rOn&&notifOK()&&Notification.permission!=='granted')say(note+' Reminder is on, but notification permission is "'+Notification.permission+'": use "Allow notifications".',true)}
+else if(a=='exp'){const o=JSON.parse(JSON.stringify(S));delete o.set.key;delete o.set.keyFor;delete o.rev;delete o.ep;const l=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(o,null,1)],{type:'application/json'}));l.href=u;l.download='apex-backup-'+TD()+'.json';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2e4);say('Backup exported (API key excluded).');ch=false}
+else if(a=='rst'){if(opBusy)return bad('Another import, restore or erase is still running. Try again in a moment.');if(!confirm('Erase ALL APEX data on this device? A safety copy stays in this browser, but export a backup first.'))return;opBusy=true;try{if(!await safe('pre-reset',S))return noCopy();const old=S;S=DEF();Object.assign(S.set,{url:old.set.url,model:old.set.model,key:old.set.key,keyFor:old.set.keyFor});S.rev=old.rev;S.ep=old.ep;ed=null;if(!await save(true)){S=old;render();return}say('All data erased. A safety copy was kept (Settings, Safety copies).');await refreshSafe();render(null,true);return}finally{opBusy=false}}
+else return;
+render(over);if(ch&&!await save())render()}catch(er){say('Unexpected error: '+(er&&er.message||er),1);render()}});
+document.addEventListener('keydown',e=>{if(e.target&&e.target.id==='ci'&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});
+document.addEventListener('change',async e=>{if(e.target.id!=='imp')return;const f=e.target.files[0];e.target.value='';if(!f||!S)return;
+if(noSave||lost){say(blockMsg(),1);render();return}if(opBusy){say('Another import, restore or erase is still running. Try again in a moment.',1);render();return}opBusy=true;
+try{if(f.size>10e6)throw new Error('File is larger than 10 MB.');let o;try{o=JSON.parse(await f.text())}catch{throw new Error('File is not valid JSON.')}
+const ns=clean(o);mig(ns);if(!confirm('Backup is valid: '+ns.tasks.length+' tasks, '+ns.topics.length+' topics, '+ns.marks.length+' marks. Replace current data? AI settings in the file are ignored.'))return;
+if(!await safe('pre-import',S))return noCopy();keepAI(ns);const old=S;S=ns;S.rev=old.rev;if(!await save(true)){S=old;render();return}ed=null;say('Import complete. Your previous data is in Settings, Safety copies.');await refreshSafe();render(null,true)}
+catch(er){say('Import rejected, nothing was changed: '+er.message,1);render()}finally{opBusy=false}});
+(async()=>{try{const raw=await getK('state');rep=(await getK('repair_report'))||null;
+if(!raw)S=DEF();else{if(raw.v==null&&!await safe('v1-legacy',raw))noSave=true;const r=fromRaw(raw);S=r.s;
+if(r.bad){if(!await safe('pre-repair',raw))noSave=true;rep={t:new Date().toISOString(),q:r.q,items:r.items.slice(0,300)};if(!noSave)await putK('repair_report',rep);warn='Some stored records failed validation and were repaired ('+r.items.length+' change(s), '+r.q+' quarantined). Nothing was lost: the original is in Settings, Safety copies, and the details are in the Repair report.'}}}
+catch(er){S=DEF();warn='Browser storage is unavailable ('+(er&&er.message||er)+'). Data will not persist.'}
+if(noSave)warn='Stored data needs repair or migration, but a safety copy could not be saved (browser storage may be full), so saving is paused to protect your original data. Export a backup, free storage and reload.';
+BASE=CL(S);try{bc=new BroadcastChannel('apex');bc.onmessage=()=>sync()}catch(e){}
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+autoRs();await save();await refreshSafe().catch(()=>{});render();chk();setInterval(chk,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){sync();chk()}});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})})();
+</script></body></html>
